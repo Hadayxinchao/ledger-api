@@ -3,6 +3,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ledger-worker
+  annotations:
+    # After the migration hook (wave 1); see migrate-job.yaml.
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 2
   revisionHistoryLimit: 5

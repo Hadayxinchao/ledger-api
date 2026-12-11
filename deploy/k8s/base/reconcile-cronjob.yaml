@@ -4,6 +4,9 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: ledger-reconcile
+  annotations:
+    # After the migration hook (wave 1); see migrate-job.yaml.
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   schedule: "0 2 * * *"
   timeZone: Asia/Ho_Chi_Minh

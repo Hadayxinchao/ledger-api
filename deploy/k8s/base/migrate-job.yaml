@@ -1,11 +1,14 @@
-# Runs migrations before Argo CD applies the new Deployments (PreSync hook).
-# If a migration fails, the sync stops and the old version keeps serving.
+# Runs migrations as a Sync hook in wave 1: after the ConfigMap, Secrets and Postgres
+# (wave 0, which must be healthy first) and before the Deployments and CronJob (wave 2).
+# A PreSync hook would run before any of those exist, which breaks the first install.
+# If a migration fails, the sync stops at wave 1 and the old version keeps serving.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: ledger-migrate
   annotations:
-    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "1"
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 1

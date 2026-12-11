@@ -8,7 +8,7 @@ git push ──► GitHub Actions ──► test, validate manifests, build imag
                                          └─► commit "newTag: <sha>" to deploy/k8s/overlays/dev
                                                           │
              Argo CD (in cluster) ◄── watches main ───────┘
-                  │  PreSync: migration Job  →  then Deployments roll out (maxUnavailable 0)
+                  │  wave 0 config + Postgres → wave 1 migration Job → wave 2 Deployments (maxUnavailable 0)
                   ▼
    ingress-nginx ─► ledger-api ×N ─► PostgreSQL ◄─ ledger-worker ×N ─► partner webhooks
                          │                 ▲

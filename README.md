@@ -105,7 +105,7 @@ Other scripts: `npm run reconcile` (one reconciliation run), `npm run typecheck`
 
 ## Deployment (k3s + Argo CD)
 
-`deploy/k8s` holds a Kustomize base and a `dev` overlay, and `deploy/argocd` holds an app-of-apps. Together they install ingress-nginx, kube-prometheus-stack, Loki, Alloy and the ledger itself. CI builds the image, then **commits the new tag to Git**. Argo CD does the rollout; CI never touches the cluster. Migrations run as an Argo CD PreSync hook, so a failed migration stops the rollout.
+`deploy/k8s` holds a Kustomize base and a `dev` overlay, and `deploy/argocd` holds an app-of-apps. Together they install ingress-nginx, kube-prometheus-stack, Loki, Alloy and the ledger itself. CI builds the image, then **commits the new tag to Git**. Argo CD does the rollout; CI never touches the cluster. Migrations run as an Argo CD Sync hook in wave 1, after Postgres and config and before the Deployments, so a failed migration stops the rollout.
 
 Pods run under the `restricted` Pod Security Standard: non-root, read-only root filesystem, all capabilities dropped. NetworkPolicies let only the ingress controller reach the API port and only Prometheus reach the metrics port. Metrics live on a separate port that the ingress never routes to.
 
