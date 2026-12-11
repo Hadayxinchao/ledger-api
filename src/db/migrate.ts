@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { createPool, withTransaction, type Db } from "./pool.js";
+import { createPool, waitForDatabase, withTransaction, type Db } from "./pool.js";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../../migrations", import.meta.url));
 
@@ -35,7 +35,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
   const db = createPool(url, 1);
-  migrate(db, console.log)
+  waitForDatabase(db, { log: console.log })
+    .then(() => migrate(db, console.log))
     .then((ran) => console.log(ran.length ? "done" : "nothing to migrate"))
     .finally(() => db.end());
 }

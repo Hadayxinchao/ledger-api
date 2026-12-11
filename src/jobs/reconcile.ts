@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { createPool, withTransaction, type Db } from "../db/pool.js";
+import { createPool, waitForDatabase, withTransaction, type Db } from "../db/pool.js";
 import { Ledger } from "../ledger/ledger.js";
 import type { BalanceMismatch, TrialBalanceLine } from "../ledger/types.js";
 
@@ -77,6 +77,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!url) throw new Error("DATABASE_URL is not set");
   const db = createPool(url, 2);
   try {
+    await waitForDatabase(db, {
+      log: (msg) => console.log(JSON.stringify({ level: "warn", component: "reconciliation", msg })),
+    });
     const run = await runReconciliation(db);
     console.log(
       JSON.stringify({ level: run.ok ? "info" : "error", component: "reconciliation", msg: "run finished", ...run }),
