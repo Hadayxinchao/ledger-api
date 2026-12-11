@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import { LedgerError } from "../ledger/errors.js";
 import { Ledger } from "../ledger/ledger.js";
+import { EVENT_TYPES, Webhooks } from "../webhooks/webhooks.js";
 
 const uuid = z.uuid();
 const currency = z.string().regex(/^[A-Z]{3}$/, "ISO 4217 code, e.g. USD");
@@ -34,6 +35,15 @@ const entriesQuery = z.object({
   before: z.string().regex(/^\d{1,19}$/).optional(),
 });
 
+const createEndpointBody = z.object({
+  url: z.url({ protocol: /^https?$/ }),
+  eventTypes: z.array(z.enum(EVENT_TYPES)).min(1),
+});
+const deliveriesQuery = z.object({
+  status: z.enum(["pending", "succeeded", "dead"]).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   if (!result.success) {
@@ -49,6 +59,7 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 export function buildApp(db: Db, opts: FastifyServerOptions = {}): FastifyInstance {
   const app = Fastify(opts);
   const ledger = new Ledger(db);
+  const webhooks = new Webhooks(db);
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof LedgerError) {
@@ -104,6 +115,23 @@ export function buildApp(db: Db, opts: FastifyServerOptions = {}): FastifyInstan
   app.get("/reconciliation", async () => {
     const mismatches = await ledger.reconcile();
     return { ok: mismatches.length === 0, mismatches };
+  });
+
+  app.post("/webhook-endpoints", async (req, reply) => {
+    const body = parse(createEndpointBody, req.body);
+    return reply.status(201).send(await webhooks.createEndpoint(body));
+  });
+
+  app.get("/webhook-endpoints", async () => ({ endpoints: await webhooks.listEndpoints() }));
+
+  app.get("/webhook-deliveries", async (req) => {
+    const query = parse(deliveriesQuery, req.query);
+    return { deliveries: await webhooks.listDeliveries(query) };
+  });
+
+  app.post("/webhook-deliveries/:id/retry", async (req) => {
+    const { id } = parse(z.object({ id: z.string().regex(/^\d{1,19}$/) }), req.params);
+    return webhooks.retryDelivery(id);
   });
 
   return app;

@@ -128,7 +128,13 @@ export class Ledger {
         [[...balances.keys()], [...balances.values()].map(String)],
       );
 
-      return { transaction: await this.loadTransaction(tx, txRow), replayed: false };
+      const transaction = await this.loadTransaction(tx, txRow);
+      // Transactional outbox: the event commits or rolls back together with the posting.
+      await tx.query(
+        "insert into outbox_events (event_type, aggregate_id, payload) values ('transaction.posted', $1, $2)",
+        [transaction.id, transaction],
+      );
+      return { transaction, replayed: false };
     });
   }
 

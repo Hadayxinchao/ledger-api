@@ -5,7 +5,8 @@ export type LedgerErrorCode =
   | "currency_mismatch"
   | "insufficient_funds"
   | "idempotency_key_reused"
-  | "duplicate_account_code";
+  | "duplicate_account_code"
+  | "invalid_state";
 
 const STATUS: Record<LedgerErrorCode, number> = {
   validation_failed: 400,
@@ -15,6 +16,7 @@ const STATUS: Record<LedgerErrorCode, number> = {
   insufficient_funds: 422,
   idempotency_key_reused: 409,
   duplicate_account_code: 409,
+  invalid_state: 409,
 };
 
 export class LedgerError extends Error {
