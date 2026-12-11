@@ -111,6 +111,17 @@ export function buildApp(
     return reply.status(201).send(await ledger.createAccount(body));
   });
 
+  app.get("/accounts", async (req) => {
+    const query = parse(
+      z.object({
+        codePrefix: z.string().min(1).max(64).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+      }),
+      req.query,
+    );
+    return { accounts: await ledger.listAccounts(query) };
+  });
+
   app.get("/accounts/:id", async (req) => {
     const { id } = parse(idParams, req.params);
     return ledger.getAccount(id);

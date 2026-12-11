@@ -42,6 +42,18 @@ export class Ledger {
     return toAccount(rows[0]);
   }
 
+  /** Accounts whose code starts with `codePrefix` (all accounts if omitted), ordered by code. */
+  async listAccounts(opts: { codePrefix?: string; limit: number }): Promise<Account[]> {
+    const { rows } = await this.db.query(
+      `select * from accounts
+       where $1::text is null or starts_with(code, $1::text)
+       order by code
+       limit $2`,
+      [opts.codePrefix ?? null, opts.limit],
+    );
+    return rows.map(toAccount);
+  }
+
   /** Newest first, keyset-paginated by entry id (stable under concurrent inserts). */
   async listEntries(
     accountId: string,

@@ -13,10 +13,12 @@
     "start:worker": "node dist/worker.js",
     "reconcile": "tsx src/jobs/reconcile.ts",
     "start:reconcile": "node dist/jobs/reconcile.js",
-    "check:manifests": "tsx scripts/check-manifests.ts"
+    "check:manifests": "tsx scripts/check-manifests.ts",
+    "mcp": "tsx src/mcp/server.ts"
   },
   "type": "module",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@sentry/node": "^11.26.0",
     "fastify": "^5.12.9",
     "pg": "^8.23.1",
