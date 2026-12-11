@@ -1,0 +1,24 @@
+# ingress-nginx carries the same policies as deploy/nginx/nginx.conf in the Compose setup.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ledger-api
+  annotations:
+    nginx.ingress.kubernetes.io/limit-rps: "50"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "2"
+    nginx.ingress.kubernetes.io/limit-connections: "50"
+    nginx.ingress.kubernetes.io/proxy-body-size: 64k
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "15"
+    # Metrics are served on a separate port (9091) that this Ingress never routes to.
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: ledger.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ledger-api
+                port: { name: http }

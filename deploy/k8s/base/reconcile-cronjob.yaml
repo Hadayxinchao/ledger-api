@@ -1,0 +1,42 @@
+# Nightly reconciliation. Exit code 1 on a mismatch marks the Job failed, which fires the
+# LedgerReconciliationFailed alert. The run also emits a reconciliation.failed webhook.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ledger-reconcile
+spec:
+  schedule: "0 2 * * *"
+  timeZone: Asia/Ho_Chi_Minh
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: ledger-reconcile
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: reconcile
+              image: ledger-api
+              command: ["node", "dist/jobs/reconcile.js"]
+              envFrom:
+                - configMapRef: { name: ledger-api-config }
+                - secretRef: { name: ledger-api-secrets }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: ["ALL"] }
+              resources:
+                requests: { cpu: 50m, memory: 96Mi }
+                limits: { memory: 256Mi }

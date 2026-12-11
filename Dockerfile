@@ -24,8 +24,9 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY migrations ./migrations
 COPY package.json ./
-USER node
-EXPOSE 3000
+# Numeric uid (the "node" user) so Kubernetes can verify runAsNonRoot.
+USER 1000:1000
+EXPOSE 3000 9091
 # tini forwards SIGTERM so the API and worker can shut down gracefully.
 ENTRYPOINT ["/sbin/tini", "--"]
 CMD ["node", "dist/server.js"]

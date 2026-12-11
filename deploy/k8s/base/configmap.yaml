@@ -1,0 +1,13 @@
+# Non-secret settings. Secrets (DATABASE_URL, API_KEYS, SENTRY_DSN) live in the
+# `ledger-api-secrets` Secret, created out of band: see docs/deploy-k3s.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ledger-api-config
+data:
+  LOG_LEVEL: info
+  DB_POOL_SIZE: "10"
+  WORKER_POLL_MS: "1000"
+  METRICS_PORT: "9091"
+  WORKER_METRICS_PORT: "9091"
+  SENTRY_ENVIRONMENT: production

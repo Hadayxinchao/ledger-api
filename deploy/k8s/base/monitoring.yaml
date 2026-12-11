@@ -1,0 +1,68 @@
+# Scrape targets and alerts for kube-prometheus-stack (deploy/argocd/apps/monitoring.yaml).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: ledger-api
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: ledger-api }
+  endpoints:
+    - { port: metrics, path: /metrics, interval: 30s }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: ledger-worker
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: ledger-worker }
+  endpoints:
+    - { port: metrics, path: /metrics, interval: 30s }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ledger-alerts
+spec:
+  groups:
+    - name: ledger
+      rules:
+        - alert: LedgerReconciliationFailed
+          expr: max(ledger_last_reconciliation_ok) == 0
+          labels: { severity: critical }
+          annotations:
+            summary: The last reconciliation run found a mismatch
+            description: Cached balances or the trial balance disagree with the entries. Check GET /reconciliation/runs.
+        - alert: LedgerReconcileJobFailed
+          expr: kube_job_status_failed{namespace="ledger", job_name=~"ledger-reconcile-.*"} > 0
+          labels: { severity: critical }
+          annotations:
+            summary: The nightly reconciliation Job failed
+        - alert: LedgerHigh5xxRate
+          expr: |
+            sum(rate(http_request_duration_seconds_count{component="api", status=~"5.."}[5m]))
+              / sum(rate(http_request_duration_seconds_count{component="api"}[5m])) > 0.02
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: More than 2% of ledger API requests fail with 5xx
+        - alert: LedgerSlowPostings
+          expr: |
+            histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{
+              component="api", route="/transactions", method="POST"}[5m]))) > 0.5
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: p99 latency of POST /transactions is above 500 ms
+        - alert: LedgerOutboxBacklog
+          expr: max(ledger_outbox_unprocessed_events) > 1000
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: Outbox events are piling up; is the webhook worker running?
+        - alert: LedgerDeadWebhooks
+          expr: max(ledger_webhook_deliveries{status="dead"}) > 0
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Some webhook deliveries are dead and need a manual retry

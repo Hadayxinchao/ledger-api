@@ -1,0 +1,18 @@
+# App of apps. Apply this once (kubectl apply -n argocd -f deploy/argocd/root.yaml);
+# from then on Argo CD manages everything under deploy/argocd/apps from Git.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Hadayxinchao/ledger-api.git
+    targetRevision: main
+    path: deploy/argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

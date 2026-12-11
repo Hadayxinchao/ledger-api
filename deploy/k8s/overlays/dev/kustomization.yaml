@@ -1,0 +1,35 @@
+# Single-node k3s dev environment: one replica each, plus an in-cluster PostgreSQL.
+# Production would point DATABASE_URL at a managed database (e.g. RDS) instead.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - postgres.yaml
+
+images:
+  - name: ledger-api
+    newName: ghcr.io/hadayxinchao/ledger-api
+    # Bumped by CI on every push to main (see .github/workflows/ci.yml, job "gitops").
+    newTag: latest
+
+replicas:
+  - name: ledger-api
+    count: 1
+  - name: ledger-worker
+    count: 1
+
+patches:
+  - target: { kind: ConfigMap, name: ledger-api-config }
+    patch: |
+      - op: replace
+        path: /data/SENTRY_ENVIRONMENT
+        value: dev
+  # One replica cannot satisfy minAvailable: 1 during node drains, so drop the PDB in dev.
+  - target: { kind: PodDisruptionBudget, name: ledger-api }
+    patch: |
+      $patch: delete
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: ledger-api

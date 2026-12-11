@@ -5,9 +5,11 @@ import { LedgerError } from "../ledger/errors.js";
 import { listReconciliationRuns, runReconciliation } from "../jobs/reconcile.js";
 import { Ledger } from "../ledger/ledger.js";
 import { EVENT_TYPES, Webhooks } from "../webhooks/webhooks.js";
+import { createMetrics, registerBacklogGauges, type Metrics } from "../observability/metrics.js";
+import { reportError } from "../observability/sentry.js";
 import { requireApiKey } from "./auth.js";
 
-const PUBLIC_PATHS = new Set(["/health", "/metrics"]);
+const PUBLIC_PATHS = new Set(["/health"]);
 
 const uuid = z.uuid();
 const currency = z.string().regex(/^[A-Z]{3}$/, "ISO 4217 code, e.g. USD");
@@ -63,13 +65,28 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 export interface AppOptions extends FastifyServerOptions {
   /** Bearer tokens accepted by the API. Empty or unset disables auth (local development only). */
   apiKeys?: string[];
+  /** Served on a separate, cluster-internal port by server.ts, never through the public ingress. */
+  metrics?: Metrics;
 }
 
-export function buildApp(db: Db, { apiKeys = [], ...fastifyOpts }: AppOptions = {}): FastifyInstance {
+export function buildApp(
+  db: Db,
+  { apiKeys = [], metrics = createMetrics("api"), ...fastifyOpts }: AppOptions = {},
+): FastifyInstance {
   const app = Fastify({ requestIdHeader: "x-request-id", ...fastifyOpts });
   if (apiKeys.length) app.addHook("onRequest", requireApiKey(apiKeys, PUBLIC_PATHS));
   const ledger = new Ledger(db);
   const webhooks = new Webhooks(db);
+  registerBacklogGauges(metrics, db);
+
+  app.addHook("onResponse", async (req, reply) => {
+    // Route template (e.g. /accounts/:id), not the raw URL, to keep label cardinality bounded.
+    const route = req.routeOptions.url ?? "unmatched";
+    metrics.httpDuration.observe(
+      { method: req.method, route, status: String(reply.statusCode) },
+      reply.elapsedTime / 1000,
+    );
+  });
 
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof LedgerError) {
@@ -80,6 +97,7 @@ export function buildApp(db: Db, { apiKeys = [], ...fastifyOpts }: AppOptions = 
       return reply.status(status).send({ error: { code: "bad_request", message: (err as Error).message } });
     }
     req.log.error({ err }, "unhandled error");
+    reportError(err, { requestId: req.id, route: req.routeOptions.url });
     return reply.status(500).send({ error: { code: "internal", message: "internal server error" } });
   });
 
@@ -107,12 +125,18 @@ export function buildApp(db: Db, { apiKeys = [], ...fastifyOpts }: AppOptions = 
   app.post("/transactions", async (req, reply) => {
     const key = parse(idempotencyKey, req.headers["idempotency-key"]);
     const body = parse(postTransactionBody, req.body);
-    const { transaction, replayed } = await ledger.postTransaction({
-      idempotencyKey: key,
-      description: body.description ?? null,
-      metadata: body.metadata ?? {},
-      entries: body.entries.map((e) => ({ ...e, amount: BigInt(e.amount) })),
-    });
+    const { transaction, replayed } = await ledger
+      .postTransaction({
+        idempotencyKey: key,
+        description: body.description ?? null,
+        metadata: body.metadata ?? {},
+        entries: body.entries.map((e) => ({ ...e, amount: BigInt(e.amount) })),
+      })
+      .catch((err) => {
+        metrics.postings.inc({ outcome: err instanceof LedgerError ? err.code : "error" });
+        throw err;
+      });
+    metrics.postings.inc({ outcome: replayed ? "replayed" : "created" });
     if (replayed) reply.header("idempotent-replayed", "true");
     return reply.status(replayed ? 200 : 201).send(transaction);
   });

@@ -1,0 +1,86 @@
+{
+  "title": "Ledger API",
+  "uid": "ledger-api",
+  "schemaVersion": 39,
+  "time": { "from": "now-6h", "to": "now" },
+  "refresh": "30s",
+  "templating": {
+    "list": [
+      { "name": "datasource", "type": "datasource", "query": "prometheus", "current": {} },
+      { "name": "loki", "type": "datasource", "query": "loki", "current": {} }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Last reconciliation",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "uid": "${datasource}" },
+      "targets": [{ "expr": "max(ledger_last_reconciliation_ok)" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "1": { "text": "OK", "color": "green" }, "0": { "text": "MISMATCH", "color": "red" }, "-1": { "text": "never run", "color": "gray" } } }
+          ]
+        }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Outbox backlog",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "uid": "${datasource}" },
+      "targets": [{ "expr": "max(ledger_outbox_unprocessed_events)" }]
+    },
+    {
+      "type": "stat",
+      "title": "Dead webhook deliveries",
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "uid": "${datasource}" },
+      "targets": [{ "expr": "max(ledger_webhook_deliveries{status=\"dead\"}) or vector(0)" }],
+      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } } }
+    },
+    {
+      "type": "stat",
+      "title": "5xx rate",
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "datasource": { "uid": "${datasource}" },
+      "targets": [{ "expr": "sum(rate(http_request_duration_seconds_count{component=\"api\",status=~\"5..\"}[5m])) / sum(rate(http_request_duration_seconds_count{component=\"api\"}[5m]))" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Postings per second by outcome",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "uid": "${datasource}" },
+      "targets": [{ "expr": "sum by (outcome) (rate(ledger_postings_total[5m]))", "legendFormat": "{{outcome}}" }],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Latency p50 / p99 by route",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "datasource": { "uid": "${datasource}" },
+      "targets": [
+        { "expr": "histogram_quantile(0.5, sum by (le, route) (rate(http_request_duration_seconds_bucket{component=\"api\"}[5m])))", "legendFormat": "p50 {{route}}" },
+        { "expr": "histogram_quantile(0.99, sum by (le, route) (rate(http_request_duration_seconds_bucket{component=\"api\"}[5m])))", "legendFormat": "p99 {{route}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Webhook delivery attempts by outcome",
+      "gridPos": { "x": 0, "y": 12, "w": 12, "h": 8 },
+      "datasource": { "uid": "${datasource}" },
+      "targets": [{ "expr": "sum by (outcome) (rate(ledger_webhook_deliveries_total[5m]))", "legendFormat": "{{outcome}}" }],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "type": "logs",
+      "title": "Errors and warnings (Loki)",
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "datasource": { "uid": "${loki}" },
+      "targets": [{ "expr": "{namespace=\"ledger\"} | json | level=~\"error|warn|50|40\"" }]
+    }
+  ]
+}

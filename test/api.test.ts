@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/http/app.js";
+import { createMetrics } from "../src/observability/metrics.js";
 import { key, resetData, testPool } from "./helpers.js";
 
 const db = testPool();
@@ -116,6 +117,39 @@ describe("HTTP API", () => {
     } finally {
       await secured.close();
     }
+  });
+
+  it("exposes Prometheus metrics with route templates and posting outcomes", async () => {
+    // A fresh app, so counters only reflect this test.
+    const metrics = createMetrics("api");
+    const fresh = buildApp(db, { metrics });
+    const call = (idem: string, payload: object) =>
+      fresh.inject({ method: "POST", url: "/transactions", headers: { "idempotency-key": idem }, payload });
+    const world = await account("world", true);
+    const wallet = await account("wallet");
+    await call(key(), move(world.id, wallet.id, "5"));
+    await call(key(), move(wallet.id, world.id, "6")); // insufficient funds
+    await fresh.inject({ url: `/accounts/${wallet.id}` });
+
+    const text = await metrics.registry.metrics();
+    await fresh.close();
+    expect((await app.inject({ url: "/metrics" })).statusCode).toBe(404); // not on the public port
+
+    /** Value of the sample whose name matches and whose labels include all of `labels`. */
+    const sample = (name: string, labels: Record<string, string>) => {
+      const line = text
+        .split("\n")
+        .find(
+          (l) =>
+            l.startsWith(`${name}{`) && Object.entries(labels).every(([k, v]) => l.includes(`${k}="${v}"`)),
+        );
+      return line ? Number(line.split(" ").pop()) : undefined;
+    };
+    expect(sample("ledger_postings_total", { outcome: "created" })).toBe(1);
+    expect(sample("ledger_postings_total", { outcome: "insufficient_funds" })).toBe(1);
+    expect(sample("http_request_duration_seconds_count", { route: "/accounts/:id", status: "200" })).toBe(1);
+    expect(sample("ledger_outbox_unprocessed_events", { component: "api" })).toBe(1);
+    expect(text).not.toContain(wallet.id);
   });
 
   it("paginates entries newest first with a cursor", async () => {

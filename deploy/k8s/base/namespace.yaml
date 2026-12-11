@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ledger
+  labels:
+    # Enforce the restricted Pod Security Standard for everything in this namespace.
+    pod-security.kubernetes.io/enforce: restricted

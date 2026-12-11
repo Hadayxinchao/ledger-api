@@ -1,0 +1,63 @@
+# Webhook worker. Several replicas are safe: deliveries are claimed with SKIP LOCKED and a lease.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger-worker
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ledger-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ledger-worker
+    spec:
+      # A delivery in flight finishes within requestTimeoutMs (10s); the lease covers anything longer.
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: worker
+          image: ledger-api
+          command: ["node", "dist/worker.js"]
+          ports:
+            - { name: metrics, containerPort: 9091 }
+          envFrom:
+            - configMapRef: { name: ledger-api-config }
+            - secretRef: { name: ledger-api-secrets }
+          env:
+            - { name: DB_POOL_SIZE, value: "5" }
+          livenessProbe:
+            # Fails when the delivery loop has not completed a cycle recently.
+            httpGet: { path: /health, port: metrics }
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 192Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ledger-worker-metrics
+  labels:
+    app.kubernetes.io/name: ledger-worker
+spec:
+  selector:
+    app.kubernetes.io/name: ledger-worker
+  ports:
+    - { name: metrics, port: 9091, targetPort: metrics }

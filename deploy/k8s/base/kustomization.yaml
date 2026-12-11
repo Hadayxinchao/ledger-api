@@ -1,0 +1,35 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: ledger
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: ledger
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - migrate-job.yaml
+  - api.yaml
+  - worker.yaml
+  - reconcile-cronjob.yaml
+  - ingress.yaml
+  - network-policy.yaml
+  - monitoring.yaml
+
+images:
+  - name: ledger-api
+    newName: ghcr.io/hadayxinchao/ledger-api
+    newTag: latest
+
+configMapGenerator:
+  # Picked up by the Grafana sidecar from kube-prometheus-stack (label grafana_dashboard=1).
+  - name: ledger-grafana-dashboard
+    files:
+      - dashboards/ledger.json
+    options:
+      disableNameSuffixHash: true
+      labels:
+        grafana_dashboard: "1"
