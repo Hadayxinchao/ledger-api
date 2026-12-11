@@ -1,4 +1,8 @@
-# ingress-nginx carries the same policies as deploy/nginx/nginx.conf in the Compose setup.
+# Per-client-IP limits: 50 requests/s with a burst of 100, answered with 429 (see the
+# ingress-nginx values in deploy/argocd/apps/platform.yaml). Unlike deploy/nginx/nginx.conf in
+# the Compose setup, this does not give writes a tighter limit than reads: ingress-nginx cannot
+# key a limit on the HTTP method without configuration snippets, which stay disabled. A stricter
+# write limit belongs in the API, keyed by API key, if it is needed.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

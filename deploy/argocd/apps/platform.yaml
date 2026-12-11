@@ -22,6 +22,10 @@ spec:
             enabled: true
             serviceMonitor: { enabled: false }
           config:
+            # Tell rate-limited clients to back off (429), instead of the default 503 that
+            # looks like an outage and makes them retry harder.
+            limit-req-status-code: "429"
+            limit-conn-status-code: "429"
             # Structured access logs for Loki.
             log-format-escape-json: "true"
             log-format-upstream: >-
