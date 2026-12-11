@@ -27,6 +27,15 @@ mkdir -p ~/.kube && sudo cat /etc/rancher/k3s/k3s.yaml > ~/.kube/config && chmod
 kubectl get nodes
 ```
 
+**Or, on a laptop, run k3s inside Docker with [k3d](https://k3d.io)** (this is how the setup below was verified):
+
+```bash
+k3d cluster create ledger --k3s-arg '--disable=traefik@server:0' -p '8088:80@loadbalancer' --wait
+kubectl config current-context   # k3d-ledger
+```
+
+The ingress is then reachable on `localhost:8088` (send `Host: ledger.local`), so step 5's port-forward is not needed.
+
 ## 2. Install Argo CD
 
 ```bash
@@ -108,6 +117,14 @@ Defined in `deploy/k8s/base/monitoring.yaml`:
 | `LedgerOutboxBacklog` | More than 1000 events not fanned out for 10 minutes (worker down?) |
 | `LedgerDeadWebhooks` | Any delivery is dead for 15 minutes |
 
-## Not verified yet
+## What a real run showed
 
-The manifests pass `npm run check:manifests` locally, and `kustomize build | kubeconform` in CI. The full bootstrap above has not yet been run end to end on a live k3s node. Helm chart versions in `deploy/argocd/apps/platform.yaml` are pinned and may need bumping to current releases.
+The bootstrap above was run end to end on k3s v1.35 (k3d) with Argo CD stable: all six applications reached Synced / Healthy, and the pinned chart versions installed as they are. Checked through the ingress: health, auth (`401` without a key), posting and idempotent replay, `422` on overdraft, signed webhooks delivered to a receiver in another namespace, a manual reconciliation Job (`ok`, trial balance even), both ServiceMonitor targets `up`, the six alert rules loaded, the Grafana dashboard provisioned, and ledger logs in Loki.
+
+It also found three problems, now fixed:
+
+- **The migration hook ran before its dependencies.** As a `PreSync` hook it started before the ConfigMap and Postgres existed, so the first install never completed. It is now a `Sync` hook in wave 1, between config and Postgres (wave 0) and the Deployments (wave 2).
+- **New pods are admitted by NetworkPolicy a moment late.** k3s enforces policies with kube-router, which adds a new pod's IP to the allowed set shortly after the pod starts. The migration Job's first connection was refused. One-shot jobs now wait for the database (bounded, 60 s) before running.
+- **Rate-limited requests got `503`.** ingress-nginx now answers `429`. A burst of 300 requests gave 92 × `200` and 208 × `429`. The cluster has one limit for all methods; see the comment in `deploy/k8s/base/ingress.yaml`.
+
+Not covered by that run: a multi-node cluster, TLS, and real Sentry and Alertmanager receivers.
