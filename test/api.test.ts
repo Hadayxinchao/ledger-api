@@ -102,6 +102,22 @@ describe("HTTP API", () => {
     expect(dup.statusCode).toBe(409);
   });
 
+  it("requires a valid bearer token when API keys are configured", async () => {
+    const secured = buildApp(db, { apiKeys: ["k1", "k2"] });
+    try {
+      expect((await secured.inject({ url: "/health" })).statusCode).toBe(200);
+      expect((await secured.inject({ url: "/webhook-endpoints" })).statusCode).toBe(401);
+      expect(
+        (await secured.inject({ url: "/webhook-endpoints", headers: { authorization: "Bearer wrong" } })).statusCode,
+      ).toBe(401);
+      expect(
+        (await secured.inject({ url: "/webhook-endpoints", headers: { authorization: "Bearer k2" } })).statusCode,
+      ).toBe(200);
+    } finally {
+      await secured.close();
+    }
+  });
+
   it("paginates entries newest first with a cursor", async () => {
     const world = await account("world", true);
     const wallet = await account("wallet");

@@ -5,6 +5,9 @@ import { LedgerError } from "../ledger/errors.js";
 import { listReconciliationRuns, runReconciliation } from "../jobs/reconcile.js";
 import { Ledger } from "../ledger/ledger.js";
 import { EVENT_TYPES, Webhooks } from "../webhooks/webhooks.js";
+import { requireApiKey } from "./auth.js";
+
+const PUBLIC_PATHS = new Set(["/health", "/metrics"]);
 
 const uuid = z.uuid();
 const currency = z.string().regex(/^[A-Z]{3}$/, "ISO 4217 code, e.g. USD");
@@ -57,8 +60,14 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   return result.data;
 }
 
-export function buildApp(db: Db, opts: FastifyServerOptions = {}): FastifyInstance {
-  const app = Fastify(opts);
+export interface AppOptions extends FastifyServerOptions {
+  /** Bearer tokens accepted by the API. Empty or unset disables auth (local development only). */
+  apiKeys?: string[];
+}
+
+export function buildApp(db: Db, { apiKeys = [], ...fastifyOpts }: AppOptions = {}): FastifyInstance {
+  const app = Fastify({ requestIdHeader: "x-request-id", ...fastifyOpts });
+  if (apiKeys.length) app.addHook("onRequest", requireApiKey(apiKeys, PUBLIC_PATHS));
   const ledger = new Ledger(db);
   const webhooks = new Webhooks(db);
 
