@@ -28,8 +28,16 @@ export interface Transaction {
   idempotencyKey: string;
   description: string | null;
   metadata: Record<string, unknown>;
+  reversesTransactionId: string | null;
   createdAt: string;
   entries: Entry[];
+}
+
+export interface TrialBalanceLine {
+  currency: string;
+  debits: string;
+  credits: string;
+  balanced: boolean;
 }
 
 export interface NewAccount {
@@ -51,6 +59,7 @@ export interface NewTransaction {
   idempotencyKey: string;
   description?: string | null;
   metadata?: Record<string, unknown>;
+  reversesTransactionId?: string | null;
   entries: NewEntry[];
 }
 

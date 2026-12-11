@@ -15,7 +15,7 @@ export function testPool(): Db {
 export async function resetData(db: Db): Promise<void> {
   // TRUNCATE does not fire the row-level append-only triggers.
   await db.query(
-    `truncate webhook_deliveries, webhook_endpoints, outbox_events, entries, transactions, accounts
+    `truncate reconciliation_runs, webhook_deliveries, webhook_endpoints, outbox_events, entries, transactions, accounts
      restart identity cascade`,
   );
 }

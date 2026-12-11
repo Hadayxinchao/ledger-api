@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastif
 import { z } from "zod";
 import type { Db } from "../db/pool.js";
 import { LedgerError } from "../ledger/errors.js";
+import { listReconciliationRuns, runReconciliation } from "../jobs/reconcile.js";
 import { Ledger } from "../ledger/ledger.js";
 import { EVENT_TYPES, Webhooks } from "../webhooks/webhooks.js";
 
@@ -112,10 +113,31 @@ export function buildApp(db: Db, opts: FastifyServerOptions = {}): FastifyInstan
     return ledger.getTransaction(id);
   });
 
+  app.post("/transactions/:id/reversal", async (req, reply) => {
+    const { id } = parse(idParams, req.params);
+    const key = parse(idempotencyKey, req.headers["idempotency-key"]);
+    const body = parse(z.object({ description: z.string().max(500).nullish() }).optional(), req.body) ?? {};
+    const { transaction, replayed } = await ledger.reverseTransaction({
+      transactionId: id,
+      idempotencyKey: key,
+      description: body.description ?? null,
+    });
+    if (replayed) reply.header("idempotent-replayed", "true");
+    return reply.status(replayed ? 200 : 201).send(transaction);
+  });
+
   app.get("/reconciliation", async () => {
     const mismatches = await ledger.reconcile();
-    return { ok: mismatches.length === 0, mismatches };
+    const trialBalance = await ledger.trialBalance();
+    return { ok: mismatches.length === 0 && trialBalance.every((l) => l.balanced), mismatches, trialBalance };
   });
+
+  app.get("/reconciliation/runs", async (req) => {
+    const { limit } = parse(z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) }), req.query);
+    return { runs: await listReconciliationRuns(db, limit) };
+  });
+
+  app.post("/reconciliation/runs", async (_req, reply) => reply.status(201).send(await runReconciliation(db)));
 
   app.post("/webhook-endpoints", async (req, reply) => {
     const body = parse(createEndpointBody, req.body);

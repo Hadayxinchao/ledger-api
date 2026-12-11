@@ -10,7 +10,9 @@
     "migrate": "tsx src/db/migrate.ts",
     "test": "vitest run",
     "worker": "tsx src/worker.ts",
-    "start:worker": "node dist/worker.js"
+    "start:worker": "node dist/worker.js",
+    "reconcile": "tsx src/jobs/reconcile.ts",
+    "start:reconcile": "node dist/jobs/reconcile.js"
   },
   "type": "module",
   "dependencies": {

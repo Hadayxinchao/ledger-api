@@ -54,7 +54,11 @@ describe("HTTP API", () => {
     expect(acc.json().balance).toBe("12345");
 
     const recon = await app.inject({ url: "/reconciliation" });
-    expect(recon.json()).toEqual({ ok: true, mismatches: [] });
+    expect(recon.json()).toEqual({
+      ok: true,
+      mismatches: [],
+      trialBalance: [{ currency: "USD", debits: "12345", credits: "12345", balanced: true }],
+    });
   });
 
   it("requires an Idempotency-Key header", async () => {

@@ -11,6 +11,7 @@ import type {
   NewTransaction,
   PostResult,
   Transaction,
+  TrialBalanceLine,
 } from "./types.js";
 
 const MAX_ENTRIES = 100;
@@ -82,13 +83,26 @@ export class Ledger {
     const requestHash = hashRequest(input);
 
     return withTransaction(this.db, async (tx) => {
-      const claimed = await tx.query(
-        `insert into transactions (idempotency_key, request_hash, description, metadata)
-         values ($1, $2, $3, $4)
-         on conflict (idempotency_key) do nothing
-         returning *`,
-        [input.idempotencyKey, requestHash, input.description ?? null, input.metadata ?? {}],
-      );
+      const claimed = await tx
+        .query(
+          `insert into transactions (idempotency_key, request_hash, description, metadata, reverses_transaction_id)
+           values ($1, $2, $3, $4, $5)
+           on conflict (idempotency_key) do nothing
+           returning *`,
+          [
+            input.idempotencyKey,
+            requestHash,
+            input.description ?? null,
+            input.metadata ?? {},
+            input.reversesTransactionId ?? null,
+          ],
+        )
+        .catch((err) => {
+          if (isUniqueViolation(err, "transactions_reverses_transaction_id_key")) {
+            throw new LedgerError("invalid_state", `transaction ${input.reversesTransactionId} is already reversed`);
+          }
+          throw err;
+        });
 
       if (!claimed.rows[0]) {
         const { rows } = await tx.query("select * from transactions where idempotency_key = $1", [
@@ -138,9 +152,46 @@ export class Ledger {
     });
   }
 
+  /**
+   * Posts the mirror image of a transaction: same accounts and amounts, opposite directions.
+   * Funds checks still apply, so reversing a payment the merchant already spent fails with
+   * insufficient_funds instead of silently overdrawing them.
+   */
+  async reverseTransaction(input: {
+    transactionId: string;
+    idempotencyKey: string;
+    description?: string | null;
+  }): Promise<PostResult> {
+    const original = await this.getTransaction(input.transactionId);
+    return this.postTransaction({
+      idempotencyKey: input.idempotencyKey,
+      description: input.description ?? `Reversal of ${original.id}`,
+      metadata: { reversal: true },
+      reversesTransactionId: original.id,
+      entries: original.entries.map((e) => ({
+        accountId: e.accountId,
+        currency: e.currency,
+        direction: e.direction === "debit" ? "credit" : "debit",
+        amount: BigInt(e.amount),
+      })),
+    });
+  }
+
+  /** Per currency, total debits and credits over every entry. Equal totals = the books balance. */
+  async trialBalance(q: Db | Tx = this.db): Promise<TrialBalanceLine[]> {
+    const { rows } = await q.query(`
+      select currency,
+             coalesce(sum(amount) filter (where direction = 'debit'), 0)::text as debits,
+             coalesce(sum(amount) filter (where direction = 'credit'), 0)::text as credits
+      from entries
+      group by currency
+      order by currency`);
+    return rows.map((r) => ({ currency: r.currency, debits: r.debits, credits: r.credits, balanced: r.debits === r.credits }));
+  }
+
   /** Accounts whose cached balance disagrees with the sum of their entries. Should be empty. */
-  async reconcile(): Promise<BalanceMismatch[]> {
-    const { rows } = await this.db.query(`
+  async reconcile(q: Db | Tx = this.db): Promise<BalanceMismatch[]> {
+    const { rows } = await q.query(`
       select a.id, a.code, a.balance as cached,
              coalesce(sum(case when e.direction::text = a.normal_balance::text
                                then e.amount else -e.amount end), 0) as computed
@@ -165,6 +216,7 @@ export class Ledger {
       idempotencyKey: row.idempotency_key,
       description: row.description,
       metadata: row.metadata,
+      reversesTransactionId: row.reverses_transaction_id ?? null,
       createdAt: iso(row.created_at),
       entries: rows.map(toEntry),
     };
@@ -233,6 +285,7 @@ function hashRequest(input: NewTransaction): string {
   const canonical = canonicalize({
     description: input.description ?? null,
     metadata: input.metadata ?? {},
+    reversesTransactionId: input.reversesTransactionId ?? null,
     entries: input.entries.map((e) => ({ ...e, amount: e.amount.toString() })),
   });
   return createHash("sha256").update(canonical).digest("hex");
