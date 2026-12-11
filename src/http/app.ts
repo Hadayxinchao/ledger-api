@@ -1,0 +1,110 @@
+import Fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
+import { z } from "zod";
+import type { Db } from "../db/pool.js";
+import { LedgerError } from "../ledger/errors.js";
+import { Ledger } from "../ledger/ledger.js";
+
+const uuid = z.uuid();
+const currency = z.string().regex(/^[A-Z]{3}$/, "ISO 4217 code, e.g. USD");
+// Minor units as a string: JSON numbers lose precision past 2^53. 18 digits fits in a bigint.
+const amount = z.string().regex(/^[1-9]\d{0,17}$/, "positive integer in minor units, as a string");
+const direction = z.enum(["debit", "credit"]);
+
+const createAccountBody = z.object({
+  code: z.string().min(1).max(64),
+  name: z.string().min(1).max(200),
+  currency,
+  normalBalance: direction,
+  allowNegative: z.boolean().optional(),
+});
+
+const postTransactionBody = z.object({
+  description: z.string().max(500).nullish(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  entries: z
+    .array(z.object({ accountId: uuid, currency, direction, amount }))
+    .min(2)
+    .max(100),
+});
+
+const idempotencyKey = z.string().min(1).max(255);
+const idParams = z.object({ id: uuid });
+const entriesQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  before: z.string().regex(/^\d{1,19}$/).optional(),
+});
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw new LedgerError(
+      "validation_failed",
+      "request is invalid",
+      result.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+    );
+  }
+  return result.data;
+}
+
+export function buildApp(db: Db, opts: FastifyServerOptions = {}): FastifyInstance {
+  const app = Fastify(opts);
+  const ledger = new Ledger(db);
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof LedgerError) {
+      return reply.status(err.status).send({ error: { code: err.code, message: err.message, details: err.details } });
+    }
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status < 500) {
+      return reply.status(status).send({ error: { code: "bad_request", message: (err as Error).message } });
+    }
+    req.log.error({ err }, "unhandled error");
+    return reply.status(500).send({ error: { code: "internal", message: "internal server error" } });
+  });
+
+  app.get("/health", async () => {
+    await db.query("select 1");
+    return { status: "ok" };
+  });
+
+  app.post("/accounts", async (req, reply) => {
+    const body = parse(createAccountBody, req.body);
+    return reply.status(201).send(await ledger.createAccount(body));
+  });
+
+  app.get("/accounts/:id", async (req) => {
+    const { id } = parse(idParams, req.params);
+    return ledger.getAccount(id);
+  });
+
+  app.get("/accounts/:id/entries", async (req) => {
+    const { id } = parse(idParams, req.params);
+    const query = parse(entriesQuery, req.query);
+    return ledger.listEntries(id, query);
+  });
+
+  app.post("/transactions", async (req, reply) => {
+    const key = parse(idempotencyKey, req.headers["idempotency-key"]);
+    const body = parse(postTransactionBody, req.body);
+    const { transaction, replayed } = await ledger.postTransaction({
+      idempotencyKey: key,
+      description: body.description ?? null,
+      metadata: body.metadata ?? {},
+      entries: body.entries.map((e) => ({ ...e, amount: BigInt(e.amount) })),
+    });
+    if (replayed) reply.header("idempotent-replayed", "true");
+    return reply.status(replayed ? 200 : 201).send(transaction);
+  });
+
+  app.get("/transactions/:id", async (req) => {
+    const { id } = parse(idParams, req.params);
+    return ledger.getTransaction(id);
+  });
+
+  app.get("/reconciliation", async () => {
+    const mismatches = await ledger.reconcile();
+    return { ok: mismatches.length === 0, mismatches };
+  });
+
+  return app;
+}
