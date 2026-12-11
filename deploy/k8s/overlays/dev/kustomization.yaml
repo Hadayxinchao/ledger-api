@@ -11,7 +11,7 @@ images:
   - name: ledger-api
     newName: ghcr.io/hadayxinchao/ledger-api
     # Bumped by CI on every push to main (see .github/workflows/ci.yml, job "gitops").
-    newTag: c61baf686c78a97c3ea33fc71176ade16d85ecaa
+    newTag: 91650722cda4a318d0561534cbf0379528de3ddd
 
 replicas:
   - name: ledger-api
