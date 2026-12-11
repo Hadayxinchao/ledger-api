@@ -3,9 +3,11 @@
 #   curl -H 'authorization: Bearer dev-key' localhost:8080/health
 name: ledger
 
+# All app services share one image. Only `migrate` builds it (building it from three
+# services in parallel races on the same tag); the others reuse the local image.
 x-app: &app
-  build: .
   image: ledger-api:local
+  pull_policy: never
   environment:
     DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledger
     API_KEYS: dev-key
@@ -29,6 +31,8 @@ services:
 
   migrate:
     <<: *app
+    build: .
+    pull_policy: build
     command: ["node", "dist/db/migrate.js"]
     restart: "no"
     depends_on:

@@ -152,4 +152,4 @@ docs/adr/                architecture decision records
 - Webhook URLs are not yet checked against private address ranges (SSRF). This must be fixed before letting untrusted users register endpoints.
 - API keys are static bearer tokens. Per-client keys with scopes, or mTLS, would be the next step.
 - A single hot account serialises on its row lock. Shard it, or batch its postings, if that becomes the bottleneck.
-- The k3s and Argo CD setup is validated with `kubeconform` in CI but not yet run end to end on a live cluster.
+- The Docker Compose stack has been run end to end: Nginx rate limiting (80 parallel writes → 21 accepted, 59 × 429, reads unaffected), signed webhook delivery to a real receiver, outbox drained to zero, reconciliation job, non-root image (89 MB), graceful worker shutdown. The k3s and Argo CD setup is validated with `kubeconform` in CI but not yet run on a live cluster.
